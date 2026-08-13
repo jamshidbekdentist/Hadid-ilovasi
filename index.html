@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <meta name="description" content="HADID DENTAL LAB - Stomatologiya laboratoriyasi uchun shifokorlar va to'lovlar boshqaruvi">
+    <meta name="theme-color" content="#0F1B2A">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="HADID LAB">
+    
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" href="icon-192.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    
+    <title>HADID DENTAL LAB</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { width: 100%; height: 100%; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', sans-serif; background: #F5F3EE; }
+        #root { width: 100%; min-height: 100vh; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script>
+        // Register service worker
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js')
+                .then((registration) => {
+                    console.log('Service Worker registered:', registration);
+                })
+                .catch((error) => {
+                    console.log('Service Worker registration failed:', error);
+                });
+        }
+
+        // Detect install button (for PWA install prompt)
+        let deferredPrompt;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            console.log('PWA install prompt available');
+        });
+
+        window.addEventListener('appinstalled', () => {
+            console.log('App installed');
+        });
+    </script>
+
+    <!-- React & Babel for JSX -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/lucide/latest/umd/lucide.min.js"></script>
+
+    <!-- Inline component -->
+    <script type="text/babel">
+        // Storage API for persistent data
+        window.storage = {
+            async get(key, shared = false) {
+                return new Promise((resolve) => {
+                    const idbKey = key;
+                    const request = indexedDB.open('hadid-dental-lab', 1);
+                    request.onupgradeneeded = () => {
+                        request.result.createObjectStore('data');
+                    };
+                    request.onsuccess = () => {
+                        const db = request.result;
+                        const transaction = db.transaction(['data'], 'readonly');
+                        const store = transaction.objectStore('data');
+                        const getRequest = store.get(idbKey);
+                        getRequest.onsuccess = () => {
+                            resolve(getRequest.result ? { key: idbKey, value: getRequest.result } : null);
+                        };
+                    };
+                });
+            },
+            async set(key, value, shared = false) {
+                return new Promise((resolve) => {
+                    const request = indexedDB.open('hadid-dental-lab', 1);
+                    request.onupgradeneeded = () => {
+                        request.result.createObjectStore('data');
+                    };
+                    request.onsuccess = () => {
+                        const db = request.result;
+                        const transaction = db.transaction(['data'], 'readwrite');
+                        const store = transaction.objectStore('data');
+                        store.put(value, key);
+                        transaction.oncomplete = () => {
+                            resolve({ key, value });
+                        };
+                    };
+                });
+            },
+            async delete(key, shared = false) {
+                return new Promise((resolve) => {
+                    const request = indexedDB.open('hadid-dental-lab', 1);
+                    request.onsuccess = () => {
+                        const db = request.result;
+                        const transaction = db.transaction(['data'], 'readwrite');
+                        const store = transaction.objectStore('data');
+                        store.delete(key);
+                        transaction.oncomplete = () => {
+                            resolve({ key, deleted: true });
+                        };
+                    };
+                });
+            }
+        };
+
+        // Import component
+        const { useState, useEffect, useMemo } = React;
+        const lucide = window.lucide;
+        const { Plus, Search, X, Wallet, Users, TrendingUp, ChevronDown, ChevronUp, Trash2, ArrowDownCircle, ArrowUpCircle, Calendar } = lucide;
+
+        const WORK_TYPES = [
+            "Metal keramika",
+            "Sirkon (Zircon)",
+            "Sariq titanli koronka",
+            "To'liq quyma sariq koronka",
+            "Funksional protez",
+            "Bioplast",
+            "Valplast",
+            "Simplex",
+            "Byugelniy protez",
+            "Oddiy qattiq protez",
+            "Yumshoq protez",
+            "T-kristall",
+            "Quyma shtift",
+            "Viner",
+            "Vaqtinchalik plastmassa tishlar",
+        ];
+
+        const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        const formatSum = (n) => new Intl.NumberFormat("uz-UZ").format(n || 0);
+        const formatDate = (iso) => {
+            if (!iso) return "";
+            const d = new Date(iso);
+            const months = ["yan", "fev", "mar", "apr", "may", "iyun", "iyul", "avg", "sen", "okt", "noy", "dek"];
+            return `${d.getDate()} ${months[d.getMonth()]}`;
+        };
+
+        const getWeekStart = (date) => {
+            const d = new Date(date);
+            d.setDate(d.getDate() - d.getDay());
+            return d.toISOString().slice(0, 10);
+        };
+
+        const getMonthStart = (date) => {
+            const d = new Date(date);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+        };
+
+        function HadidDentalLab() {
+            const [doctors, setDoctors] = useState([]);
+            const [loaded, setLoaded] = useState(false);
+            const [query, setQuery] = useState("");
+            const [expanded, setExpanded] = useState(null);
+            const [tab, setTab] = useState({});
+            const [showAddDoctor, setShowAddDoctor] = useState(false);
+            const [newDoctorName, setNewDoctorName] = useState("");
+            const [newDoctorClinic, setNewDoctorClinic] = useState("");
+            const [orderFormFor, setOrderFormFor] = useState(null);
+            const [paymentFormFor, setPaymentFormFor] = useState(null);
+            const [sortBy, setSortBy] = useState("recent");
+            const [period, setPeriod] = useState("all");
+
+            useEffect(() => {
+                (async () => {
+                    try {
+                        const res = await window.storage.get("hadid-doctors-ledger", false);
+                        if (res && res.value) {
+                            const parsed = JSON.parse(res.value);
+                            setDoctors(parsed.map((d) => ({ ...d, payments: d.payments || [], orders: d.orders || [] })));
+                        }
+                    } catch (e) {
+                        console.log("No data yet");
+                    }
+                    setLoaded(true);
+                })();
+            }, []);
+
+            useEffect(() => {
+                if (!loaded) return;
+                (async () => {
+                    try {
+                        await window.storage.set("hadid-doctors-ledger", JSON.stringify(doctors), false);
+                    } catch (e) {
+                        console.error("Save error", e);
+                    }
+                })();
+            }, [doctors, loaded]);
+
+            const addDoctor = () => {
+                const name = newDoctorName.trim();
+                if (!name) return;
+                setDoctors((prev) => [
+                    {
+                        id: uid(),
+                        name,
+                        clinic: newDoctorClinic.trim(),
+                        addedAt: new Date().toISOString(),
+                        orders: [],
+                        payments: [],
+                    },
+                    ...prev,
+                ]);
+                setNewDoctorName("");
+                setNewDoctorClinic("");
+                setShowAddDoctor(false);
+            };
+
+            const deleteDoctor = (id) => setDoctors((prev) => prev.filter((d) => d.id !== id));
+
+            const addOrder = (doctorId, order) => {
+                setDoctors((prev) =>
+                    prev.map((d) => (d.id === doctorId ? { ...d, orders: [{ id: uid(), ...order }, ...d.orders] } : d))
+                );
+                setOrderFormFor(null);
+            };
+
+            const deleteOrder = (doctorId, orderId) => {
+                setDoctors((prev) =>
+                    prev.map((d) => (d.id === doctorId ? { ...d, orders: d.orders.filter((o) => o.id !== orderId) } : d))
+                );
+            };
+
+            const addPayment = (doctorId, payment) => {
+                setDoctors((prev) =>
+                    prev.map((d) => (d.id === doctorId ? { ...d, payments: [{ id: uid(), ...payment }, ...d.payments] } : d))
+                );
+                setPaymentFormFor(null);
+            };
+
+            const deletePayment = (doctorId, paymentId) => {
+                setDoctors((prev) =>
+                    prev.map((d) => (d.id === doctorId ? { ...d, payments: d.payments.filter((p) => p.id !== paymentId) } : d))
+                );
+            };
+
+            const now = new Date();
+            const weekStart = getWeekStart(now);
+            const monthStart = getMonthStart(now);
+
+            const filterByPeriod = (items) => {
+                if (period === "week") return items.filter((i) => i.date >= weekStart);
+                if (period === "month") return items.filter((i) => i.date >= monthStart);
+                return items;
+            };
+
+            const stats = useMemo(() => {
+                return doctors.map((d) => {
+                    const filteredOrders = filterByPeriod(d.orders);
+                    const filteredPayments = filterByPeriod(d.payments);
+
+                    const totalCount = filteredOrders.length;
+                    const totalSum = filteredOrders.reduce((s, o) => s + (Number(o.price) || 0), 0);
+                    const paidSum = filteredPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                    const debt = d.orders.reduce((s, o) => s + (Number(o.price) || 0), 0) - d.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+
+                    const lastOrder = d.orders[0]?.date || null;
+                    const lastPayment = d.payments.slice().sort((a, b) => new Date(b.date) - new Date(a.date))[0]?.date || null;
+
+                    return { ...d, totalCount, totalSum, paidSum, debt, lastOrder, lastPayment };
+                });
+            }, [doctors, period]);
+
+            const filtered = useMemo(() => {
+                let list = stats.filter(
+                    (d) =>
+                        d.name.toLowerCase().includes(query.toLowerCase()) ||
+                        d.clinic.toLowerCase().includes(query.toLowerCase())
+                );
+                if (sortBy === "debt") list = [...list].sort((a, b) => b.debt - a.debt);
+                else if (sortBy === "count") list = [...list].sort((a, b) => b.totalCount - a.totalCount);
+                else if (sortBy === "recent")
+                    list = [...list].sort((a, b) => {
+                        const ta = a.lastOrder ? new Date(a.lastOrder).getTime() : 0;
+                        const tb = b.lastOrder ? new Date(b.lastOrder).getTime() : 0;
+                        return tb - ta;
+                    });
+                return list;
+            }, [stats, query, sortBy]);
+
+            const overall = useMemo(() => {
+                const filteredOrders = doctors.flatMap((d) => filterByPeriod(d.orders));
+                const filteredPayments = doctors.flatMap((d) => filterByPeriod(d.payments));
+
+                const totalDoctors = doctors.length;
+                const totalOrders = filteredOrders.length;
+                const totalIncome = filteredPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+                const totalWork = filteredOrders.reduce((s, o) => s + (Number(o.price) || 0), 0);
+                const totalDebt = stats.reduce((s, d) => s + d.debt, 0);
+
+                return { totalDoctors, totalOrders, totalIncome, totalWork, totalDebt };
+            }, [doctors, stats, period]);
+
+            return (
+                <div style={{ minHeight: "100vh", background: "#F5F3EE", fontFamily: "'Inter', -apple-system, sans-serif", color: "#0F1B2A" }}>
+                    <style>{`
+                        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&family=IBM+Plex+Mono:wght@500;600&display=swap');
+                        * { box-sizing: border-box; }
+                        input, select { font-family: inherit; }
+                        input:focus, select:focus, button:focus-visible { outline: 2px solid #D4A85E; outline-offset: 2px; }
+                        .mono { font-family: 'IBM Plex Mono', monospace; }
+                        .serif { font-family: 'Playfair Display', serif; }
+                        ::placeholder { color: #A8A29D; }
+                        body { margin: 0; padding: 0; }
+                        html, body, #root { height: 100%; }
+                    `}</style>
+
+                    {/* Premium Header */}
+                    <div style={{ background: "linear-gradient(135deg, #0F1B2A 0%, #1a2d45 100%)", color: "#F5F3EE", padding: "32px 20px 28px", borderBottom: "2px solid #D4A85E" }}>
+                        <div style={{ maxWidth: 720, margin: "0 auto" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+                                <div style={{ width: 48, height: 48, borderRadius: 10, background: "rgba(212, 168, 94, 0.1)", border: "2px solid #D4A85E", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, fontWeight: 800 }}>
+                                    🦷
+                                </div>
+                                <div>
+                                    <div className="serif" style={{ fontSize: 22, fontWeight: 800, margin: 0, letterSpacing: -0.5 }}>
+                                        HADID DENTAL LAB
+                                    </div>
+                                    <div style={{ fontSize: 11.5, color: "#D4A85E", letterSpacing: 1.2, textTransform: "uppercase", marginTop: 2 }}>
+                                        Laboratoriya nazorati
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8, marginBottom: 12 }}>
+                                <button onClick={() => setPeriod("all")} style={{ border: period === "all" ? "1px solid #D4A85E" : "1px solid rgba(212, 168, 94, 0.3)", borderRadius: 7, padding: "7px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer", background: period === "all" ? "rgba(212, 168, 94, 0.12)" : "transparent", color: period === "all" ? "#D4A85E" : "#A8A29D" }}>Barcha vaqt</button>
+                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                                    <button onClick={() => setPeriod("week")} style={{ border: period === "week" ? "1px solid #D4A85E" : "1px solid rgba(212, 168, 94, 0.3)", borderRadius: 7, padding: "7px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer", background: period === "week" ? "rgba(212, 168, 94, 0.12)" : "transparent", color: period === "week" ? "#D4A85E" : "#A8A29D" }}>Hafta</button>
+                                    <button onClick={() => setPeriod("month")} style={{ border: period === "month" ? "1px solid #D4A85E" : "1px solid rgba(212, 168, 94, 0.3)", borderRadius: 7, padding: "7px 10px", fontSize: 12, fontWeight: 600, cursor: "pointer", background: period === "month" ? "rgba(212, 168, 94, 0.12)" : "transparent", color: period === "month" ? "#D4A85E" : "#A8A29D" }}>Oy</button>
+                                </div>
+                            </div>
+
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 7 }}>
+                                <div style={{ background: "rgba(212, 168, 94, 0.08)", borderRadius: 10, padding: "8px 8px", border: "1px solid rgba(212, 168, 94, 0.15)" }}>
+                                    <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4, color: "#9DA49D", marginBottom: 4, fontWeight: 600 }}>👥 Shifokor</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: "#F5F3EE" }}>{overall.totalDoctors}</div>
+                                </div>
+                                <div style={{ background: "rgba(212, 168, 94, 0.08)", borderRadius: 10, padding: "8px 8px", border: "1px solid rgba(212, 168, 94, 0.15)" }}>
+                                    <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4, color: "#9DA49D", marginBottom: 4, fontWeight: 600 }}>📋 Ish</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: "#F5F3EE" }}>{overall.totalOrders}</div>
+                                </div>
+                                <div style={{ background: "rgba(212, 168, 94, 0.08)", borderRadius: 10, padding: "8px 8px", border: "1px solid rgba(212, 168, 94, 0.15)" }}>
+                                    <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4, color: "#9DA49D", marginBottom: 4, fontWeight: 600 }}>📊 Ish S.</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: "#F5F3EE" }}>{formatSum(overall.totalWork)}</div>
+                                </div>
+                                <div style={{ background: "rgba(212, 168, 94, 0.08)", borderRadius: 10, padding: "8px 8px", border: "1px solid rgba(212, 168, 94, 0.15)" }}>
+                                    <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4, color: "#D4A85E", marginBottom: 4, fontWeight: 600 }}>💰 Kelgan</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: "#D4A85E" }}>{formatSum(overall.totalIncome)}</div>
+                                </div>
+                                <div style={{ background: "rgba(212, 168, 94, 0.08)", borderRadius: 10, padding: "8px 8px", border: "1px solid rgba(212, 168, 94, 0.15)" }}>
+                                    <div style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: 0.4, color: overall.totalDebt > 0 ? "#F2A386" : "#D4A85E", marginBottom: 4, fontWeight: 600 }}>⚠️ Qarz</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: overall.totalDebt > 0 ? "#F2A386" : "#D4A85E" }}>{formatSum(overall.totalDebt)}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style={{ maxWidth: 720, margin: "0 auto", padding: "18px 16px 120px" }}>
+                        {/* Search + sort */}
+                        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+                            <div style={{ flex: 1, position: "relative" }}>
+                                <Search size={16} style={{ position: "absolute", left: 12, top: 12, color: "#A8A29D" }} />
+                                <input
+                                    value={query}
+                                    onChange={(e) => setQuery(e.target.value)}
+                                    placeholder="Shifokor qidirish..."
+                                    style={{ width: "100%", padding: "10px 12px 10px 36px", borderRadius: 10, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 14 }}
+                                />
+                            </div>
+                            <select
+                                value={sortBy}
+                                onChange={(e) => setSortBy(e.target.value)}
+                                style={{ border: "1px solid #DDD6CF", borderRadius: 10, background: "#FFF", fontSize: 13, padding: "0 10px", color: "#0F1B2A", fontWeight: 500 }}
+                            >
+                                <option value="recent">So'nggi ish</option>
+                                <option value="debt">Qarz bo'yicha</option>
+                                <option value="count">Ish soni</option>
+                            </select>
+                        </div>
+
+                        {/* Add doctor */}
+                        {!showAddDoctor ? (
+                            <button
+                                onClick={() => setShowAddDoctor(true)}
+                                style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px", borderRadius: 10, border: "2px dashed #D4A85E", background: "rgba(212, 168, 94, 0.05)", color: "#D4A85E", fontWeight: 600, fontSize: 14, marginBottom: 16, cursor: "pointer" }}
+                            >
+                                <Plus size={17} /> Yangi shifokor qo'shish
+                            </button>
+                        ) : (
+                            <div style={{ background: "#FFF", border: "1px solid #DDD6CF", borderRadius: 12, padding: 14, marginBottom: 16 }}>
+                                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, color: "#0F1B2A" }}>Yangi shifokor</div>
+                                <input autoFocus value={newDoctorName} onChange={(e) => setNewDoctorName(e.target.value)} placeholder="Ism-familiya" style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }} />
+                                <input value={newDoctorClinic} onChange={(e) => setNewDoctorClinic(e.target.value)} placeholder="Klinika / joy (ixtiyoriy)" style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500, marginTop: 8 }} />
+                                <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+                                    <button onClick={addDoctor} style={{ background: "#0F7C6B", color: "#F5F3EE", border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 600, fontSize: 13.5, cursor: "pointer" }}>Qo'shish</button>
+                                    <button onClick={() => { setShowAddDoctor(false); setNewDoctorName(""); setNewDoctorClinic(""); }} style={{ background: "#FFF", color: "#3A423E", border: "1px solid #DDD6CF", borderRadius: 8, padding: "9px 14px", fontWeight: 600, fontSize: 13.5, cursor: "pointer" }}>Bekor qilish</button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Doctor list */}
+                        {filtered.length === 0 && (
+                            <div style={{ textAlign: "center", padding: "40px 20px", color: "#A8A29D", fontSize: 14 }}>
+                                {doctors.length === 0 ? "Hali shifokor qo'shilmagan. Yuqoridagi tugma orqali qo'shing." : "Hech narsa topilmadi."}
+                            </div>
+                        )}
+
+                        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                            {filtered.map((d) => {
+                                const isOpen = expanded === d.id;
+                                const activeTab = tab[d.id] || "ish";
+                                return (
+                                    <DoctorCard key={d.id} doctor={d} isOpen={isOpen} activeTab={activeTab} onToggle={() => setExpanded(isOpen ? null : d.id)} onTabChange={(t) => setTab((prev) => ({ ...prev, [d.id]: t }))} onDeleteDoctor={() => deleteDoctor(d.id)} orderFormFor={orderFormFor} onToggleOrderForm={() => setOrderFormFor(orderFormFor === d.id ? null : d.id)} onAddOrder={(order) => addOrder(d.id, order)} onDeleteOrder={(orderId) => deleteOrder(d.id, orderId)} paymentFormFor={paymentFormFor} onTogglePaymentForm={() => setPaymentFormFor(paymentFormFor === d.id ? null : d.id)} onAddPayment={(payment) => addPayment(d.id, payment)} onDeletePayment={(paymentId) => deletePayment(d.id, paymentId)} />
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        function DoctorCard({ doctor, isOpen, activeTab, onToggle, onTabChange, onDeleteDoctor, orderFormFor, onToggleOrderForm, onAddOrder, onDeleteOrder, paymentFormFor, onTogglePaymentForm, onAddPayment, onDeletePayment }) {
+            return (
+                <div style={{ background: "#FFF", border: "1px solid #DDD6CF", borderRadius: 12, overflow: "hidden", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
+                    <div
+                        onClick={onToggle}
+                        style={{ padding: "14px 14px", display: "flex", alignItems: "center", gap: 10, cursor: "pointer", borderBottom: isOpen ? "1px solid #EDEAE2" : "none" }}
+                    >
+                        <div style={{ width: 38, height: 38, borderRadius: 10, background: doctor.debt > 0 ? "#FEE5DF" : "#EBF5F0", color: doctor.debt > 0 ? "#D4715D" : "#0F7C6B", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 15, flexShrink: 0 }}>
+                            {doctor.name.trim().charAt(0).toUpperCase()}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 700, fontSize: 15, color: "#0F1B2A" }}>{doctor.name}</div>
+                            <div style={{ fontSize: 12.5, color: "#8B8680", marginTop: 1 }}>
+                                {doctor.clinic ? doctor.clinic + " · " : ""}{doctor.orders.length} ish
+                                {doctor.orders[0]?.date ? ` · ${formatDate(doctor.orders[0].date)}` : ""}
+                            </div>
+                        </div>
+                        <div style={{ textAlign: "right" }}>
+                            <div className="mono" style={{ fontSize: 13.5, fontWeight: 700, color: "#0F1B2A" }}>
+                                {formatSum(doctor.orders.reduce((s, o) => s + (Number(o.price) || 0), 0))}
+                            </div>
+                            <div className="mono" style={{ fontSize: 11.5, color: doctor.debt > 0 ? "#D4715D" : "#0F7C6B", marginTop: 1 }}>
+                                {doctor.debt > 0 ? `qarz ${formatSum(doctor.debt)}` : "✓ To'liq"}
+                            </div>
+                        </div>
+                        {isOpen ? <ChevronUp size={16} color="#A8A29D" /> : <ChevronDown size={16} color="#A8A29D" />}
+                    </div>
+
+                    {isOpen && (
+                        <div style={{ padding: "10px 14px 14px" }}>
+                            {/* Balance */}
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 12 }}>
+                                <div style={{ background: "#F5F3EE", borderRadius: 8, padding: "8px 10px", border: "1px solid #DDD6CF" }}>
+                                    <div style={{ fontSize: 10.5, color: "#8B8680", marginBottom: 2, textTransform: "uppercase", letterSpacing: 0.3, fontWeight: 600 }}>Ish</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: "#0F1B2A" }}>{formatSum(doctor.orders.reduce((s, o) => s + (Number(o.price) || 0), 0))}</div>
+                                </div>
+                                <div style={{ background: "#F5F3EE", borderRadius: 8, padding: "8px 10px", border: "1px solid #DDD6CF" }}>
+                                    <div style={{ fontSize: 10.5, color: "#8B8680", marginBottom: 2, textTransform: "uppercase", letterSpacing: 0.3, fontWeight: 600 }}>To'langan</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: "#0F7C6B" }}>{formatSum(doctor.payments.reduce((s, p) => s + (Number(p.amount) || 0), 0))}</div>
+                                </div>
+                                <div style={{ background: "#F5F3EE", borderRadius: 8, padding: "8px 10px", border: "1px solid #DDD6CF" }}>
+                                    <div style={{ fontSize: 10.5, color: "#8B8680", marginBottom: 2, textTransform: "uppercase", letterSpacing: 0.3, fontWeight: 600 }}>Qarz</div>
+                                    <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: doctor.debt > 0 ? "#D4715D" : "#0F7C6B" }}>{formatSum(doctor.debt)}</div>
+                                </div>
+                            </div>
+
+                            {/* Tabs */}
+                            <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+                                <button onClick={() => onTabChange("ish")} style={{ border: "none", borderRadius: 7, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", background: activeTab === "ish" ? "#0F1B2A" : "#F5F3EE", color: activeTab === "ish" ? "#D4A85E" : "#5B6B62" }}>Ishlar ({doctor.orders.length})</button>
+                                <button onClick={() => onTabChange("tolov")} style={{ border: "none", borderRadius: 7, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", background: activeTab === "tolov" ? "#0F1B2A" : "#F5F3EE", color: activeTab === "tolov" ? "#D4A85E" : "#5B6B62" }}>To'lovlar ({doctor.payments.length})</button>
+                            </div>
+
+                            {activeTab === "ish" ? (
+                                <>
+                                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginBottom: 10 }}>
+                                        <button onClick={onToggleOrderForm} style={{ background: "#0F7C6B", color: "#F5F3EE", border: "none", borderRadius: 8, padding: "7px 12px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                                            <Plus size={14} style={{ marginRight: 4, verticalAlign: -2 }} />Ish qo'shish
+                                        </button>
+                                        <button onClick={onDeleteDoctor} style={{ background: "#FFF", color: "#D4715D", border: "1px solid #FFEAE3", borderRadius: 8, padding: "7px 10px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                                            <Trash2 size={14} />
+                                        </button>
+                                    </div>
+
+                                    {orderFormFor && (
+                                        <OrderForm onSave={onAddOrder} onCancel={onToggleOrderForm} />
+                                    )}
+
+                                    {doctor.orders.length === 0 ? (
+                                        <div style={{ fontSize: 13, color: "#A8A29D", padding: "8px 0" }}>Hali ish yo'q.</div>
+                                    ) : (
+                                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                            {doctor.orders.slice().sort((a, b) => new Date(b.date) - new Date(a.date)).map((o) => (
+                                                <div key={o.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 8, background: "#F5F3EE" }}>
+                                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                                        <div style={{ fontSize: 13.5, fontWeight: 600, color: "#0F1B2A" }}>{o.type}</div>
+                                                        <div className="mono" style={{ fontSize: 11.5, color: "#8B8680" }}>{formatDate(o.date)} · {o.qty} dona</div>
+                                                    </div>
+                                                    <div className="mono" style={{ fontSize: 13, fontWeight: 600, color: "#D4A85E" }}>{formatSum(o.price)}</div>
+                                                    <button onClick={() => onDeleteOrder(o.id)} style={{ border: "none", background: "transparent", color: "#D1CBBF", cursor: "pointer", padding: 2 }}>
+                                                        <X size={14} />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </>
+                            ) : (
+                                <>
+                                    <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+                                        <button onClick={onTogglePaymentForm} style={{ background: "#0F7C6B", color: "#F5F3EE", border: "none", borderRadius: 8, padding: "7px 12px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>
+                                            <Plus size={14} style={{ marginRight: 4, verticalAlign: -2 }} />To'lov yozish
+                                        </button>
+                                    </div>
+
+                                    {paymentFormFor && (
+                                        <PaymentForm onSave={onAddPayment} onCancel={onTogglePaymentForm} />
+                                    )}
+
+                                    {doctor.payments.length === 0 ? (
+                                        <div style={{ fontSize: 13, color: "#A8A29D", padding: "8px 0" }}>Hali to'lov yozilmagan.</div>
+                                    ) : (
+                                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                            {doctor.payments.slice().sort((a, b) => new Date(b.date) - new Date(a.date)).map((p) => (
+                                                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 8, background: "#EBF5F0" }}>
+                                                    <ArrowUpCircle size={16} color="#0F7C6B" style={{ flexShrink: 0 }} />
+                                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                                        <div className="mono" style={{ fontSize: 12, color: "#5B6B62" }}>{formatDate(p.date)}</div>
+                                                        {p.note && <div style={{ fontSize: 12, color: "#8B8680", marginTop: 1 }}>{p.note}</div>}
+                                                    </div>
+                                                    <div className="mono" style={{ fontSize: 13.5, fontWeight: 700, color: "#0F7C6B" }}>{formatSum(p.amount)}</div>
+                                                    <button onClick={() => onDeletePayment(p.id)} style={{ border: "none", background: "transparent", color: "#D1CBBF", cursor: "pointer", padding: 2 }}>
+                                                        <X size={14} />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        function OrderForm({ onSave, onCancel }) {
+            const [type, setType] = React.useState(WORK_TYPES[0]);
+            const [qty, setQty] = React.useState(1);
+            const [price, setPrice] = React.useState("");
+            const [date, setDate] = React.useState(new Date().toISOString().slice(0, 10));
+
+            const save = () => {
+                if (!price || Number(price) <= 0) return;
+                onSave({ type, qty: Number(qty) || 1, price: Number(price), date });
+            };
+
+            return (
+                <div style={{ background: "#F5F3EE", borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+                        <select value={type} onChange={(e) => setType(e.target.value)} style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }}>
+                            {WORK_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }} />
+                        <input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Soni" style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }} />
+                        <input type="number" min={0} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Narxi (so'm)" style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }} />
+                    </div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                        <button onClick={save} style={{ background: "#0F7C6B", color: "#F5F3EE", border: "none", borderRadius: 8, padding: "7px 14px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>Saqlash</button>
+                        <button onClick={onCancel} style={{ background: "#FFF", color: "#3A423E", border: "1px solid #DDD6CF", borderRadius: 8, padding: "7px 14px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>Bekor qilish</button>
+                    </div>
+                </div>
+            );
+        }
+
+        function PaymentForm({ onSave, onCancel }) {
+            const [amount, setAmount] = React.useState("");
+            const [date, setDate] = React.useState(new Date().toISOString().slice(0, 10));
+            const [note, setNote] = React.useState("");
+
+            const save = () => {
+                if (!amount || Number(amount) <= 0) return;
+                onSave({ amount: Number(amount), date, note: note.trim() });
+            };
+
+            return (
+                <div style={{ background: "#EBF5F0", borderRadius: 10, padding: 12, marginBottom: 12 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
+                        <input type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Summa (so'm)" style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }} />
+                        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500 }} />
+                    </div>
+                    <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Izoh (ixtiyoriy)" style={{ width: "100%", padding: "9px 10px", borderRadius: 8, border: "1px solid #DDD6CF", background: "#FFF", fontSize: 13.5, color: "#0F1B2A", fontWeight: 500, marginBottom: 8 }} />
+                    <div style={{ display: "flex", gap: 8 }}>
+                        <button onClick={save} style={{ background: "#0F7C6B", color: "#F5F3EE", border: "none", borderRadius: 8, padding: "7px 14px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>Saqlash</button>
+                        <button onClick={onCancel} style={{ background: "#FFF", color: "#3A423E", border: "1px solid #DDD6CF", borderRadius: 8, padding: "7px 14px", fontWeight: 600, fontSize: 12.5, cursor: "pointer" }}>Bekor qilish</button>
+                    </div>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<HadidDentalLab />, document.getElementById('root'));
+    </script>
+</body>
+</html>
